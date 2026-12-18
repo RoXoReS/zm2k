@@ -12,6 +12,9 @@ const state = {
   selected: new Set(),
   selectedInit: false,
   source: 'all',
+  combo: { state: 'empty', ytId: '', ytName: '', genId: '', genName: '' },
+  comboYtChoice: '',
+  comboGenChoice: '',
   sites: { testing: false, defs: [], results: [], timer: null },
   auto: { running: false, polling: false, timer: null, results: [], done: null },
 };
@@ -53,15 +56,19 @@ const modeLabel = (m) => m === 'all' ? 'весь трафик'
 
 function refreshButtons() {
   const busy = state.busy || state.auto.running || state.sites.testing;
-  document.querySelectorAll('#btnAuto, #btnTestSites, .config-actions button, #btnRestart, #btnStop, #btnStart, #btnRestore, #resultModalApply, #resultsBody button')
+  document.querySelectorAll('#btnAuto, #btnTestSites, .config-actions button, #btnRestart, #btnStop, #btnStart, #btnRestore, #resultModalApply, #resultsBody button, #btnApplyCombo, #btnApplyComboTest')
     .forEach((b) => { b.disabled = busy; });
   if (state.readonly) {
-    document.querySelectorAll('#btnAuto, #btnRestart, #btnStop, #btnStart, #btnRestore, [data-act="apply"], [data-act="apply-test"], [data-save], #resultModalApply, [data-auto-apply]')
+    document.querySelectorAll('#btnAuto, #btnRestart, #btnStop, #btnStart, #btnRestore, [data-act="apply"], [data-act="apply-test"], [data-save], #resultModalApply, [data-auto-apply], #btnApplyCombo, #btnApplyComboTest')
       .forEach((b) => { b.disabled = true; });
   }
   $('btnAuto').disabled = state.readonly || state.busy || state.auto.running;
   $('btnTestSites').disabled = state.busy || state.auto.running || state.sites.testing;
   $('btnCancelAuto').hidden = !state.auto.running;
+  const comboBlocked = state.readonly || state.combo.state === 'foreign'
+    || !$('comboYt').value || !$('comboGen').value;
+  $('btnApplyCombo').disabled = busy || comboBlocked;
+  $('btnApplyComboTest').disabled = busy || comboBlocked;
 }
 
 /* ------------------------------------------------------------------ status */
@@ -108,6 +115,14 @@ async function loadConfigs(force = false) {
   try {
     const rows = parse(await api('get_configs', force ? { refresh: 1 } : {}));
     const info = rows.find((r) => r[0] === 'INFO') || [];
+    const comboRow = rows.find((r) => r[0] === 'COMBO') || [];
+    state.combo = {
+      state: comboRow[1] || 'empty',
+      ytId: comboRow[2] && comboRow[2] !== '-' ? comboRow[2] : '',
+      ytName: comboRow[3] && comboRow[3] !== '-' ? comboRow[3] : '',
+      genId: comboRow[4] && comboRow[4] !== '-' ? comboRow[4] : '',
+      genName: comboRow[5] && comboRow[5] !== '-' ? comboRow[5] : '',
+    };
     state.configs = rows.filter((r) => r[0] === 'CFG').map((r) => ({
       id: r[1], source: r[2], name: r[3], tcp: r[4] || '', quic: r[5] || '', cur: r[6] === '1',
     }));
@@ -122,9 +137,91 @@ async function loadConfigs(force = false) {
 
     $('configsHint').textContent = `${state.configs.length} конфигураций · ${info[3] && info[3] !== '-' ? 'flowseal найден' : 'flowseal не найден'}`;
     renderConfigs();
+    renderCombo();
     updateSelected();
   } catch (e) {
     $('configList').innerHTML = `<div class="empty">Ошибка загрузки: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderCombo() {
+  const ytList = state.configs.filter((c) => c.source === 'YouTube');
+  const genList = state.configs.filter((c) => c.source !== 'YouTube');
+  const active = state.combo.state === 'ours';
+  const pick = (list, wanted, activeId) => {
+    if (list.some((c) => c.id === wanted)) return wanted;
+    if (activeId && list.some((c) => c.id === activeId)) return activeId;
+    return list.length ? list[0].id : '';
+  };
+  state.comboYtChoice = pick(ytList, state.comboYtChoice, active ? state.combo.ytId : '');
+  state.comboGenChoice = pick(genList, state.comboGenChoice, active ? state.combo.genId : '');
+
+  const opt = (c) => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.source)}</option>`;
+  const ytSel = $('comboYt');
+  const genSel = $('comboGen');
+  ytSel.innerHTML = ytList.length ? ytList.map(opt).join('') : '<option value="">Нет стратегий YouTube</option>';
+  genSel.innerHTML = genList.length ? genList.map(opt).join('') : '<option value="">Нет стратегий для остальных</option>';
+  ytSel.value = state.comboYtChoice;
+  genSel.value = state.comboGenChoice;
+
+  const badge = $('comboBadge');
+  const note = $('comboNote');
+  if (state.combo.state === 'foreign') {
+    badge.textContent = 'свой профиль';
+    badge.className = 'badge badge-partial';
+    note.innerHTML = 'В <code>NFQWS_ARGS_CUSTOM</code> уже есть ваши профили. Связка не будет применена, чтобы их не перезаписать: очистите <code>NFQWS_ARGS_CUSTOM</code> в <code>nfqws.conf</code> или используйте обычное применение одной стратегии.';
+  } else if (active) {
+    badge.textContent = 'связка активна';
+    badge.className = 'badge badge-ok';
+    const ytName = state.combo.ytName || 'своя YouTube-стратегия';
+    const genName = state.combo.genName || 'пользовательская';
+    note.innerHTML = `Сейчас: YouTube — <b>${esc(ytName)}</b> · остальные — <b>${esc(genName)}</b>. YouTube-профиль проверяется первым по <code>youtube.list</code>; остальной трафик получает выбранную стратегию.`;
+  } else {
+    badge.textContent = 'одна стратегия';
+    badge.className = 'badge badge-soft';
+    note.innerHTML = 'Сейчас одна стратегия на весь трафик. Выберите стратегию для YouTube и отдельно для остальных сайтов. Список доменов YouTube — <code>youtube.list</code> в «Списки и файлы».';
+  }
+  refreshButtons();
+}
+
+async function applyCombo(testAfter) {
+  if (state.busy || state.auto.running) return;
+  if (state.readonly) { toast('Панель в режиме только чтения', 'err'); return; }
+  if (state.combo.state === 'foreign') {
+    toast('NFQWS_ARGS_CUSTOM занят вашими профилями — очистите его в nfqws.conf', 'err');
+    return;
+  }
+  const yt = $('comboYt').value;
+  const gen = $('comboGen').value;
+  const mode = $('comboMode').value;
+  if (!yt || !gen) { toast('Выберите обе стратегии', 'err'); return; }
+  const ytCfg = state.configs.find((c) => c.id === yt);
+  const genCfg = state.configs.find((c) => c.id === gen);
+  const msg = `Применить связку стратегий?\n\nYouTube: ${ytCfg ? ytCfg.name : yt}\nОстальные: ${genCfg ? genCfg.name : gen} (${modeLabel(mode)})\n\n` +
+    'YouTube обрабатывается первым по youtube.list, остальной трафик — выбранной стратегией.\n' +
+    'zapret будет перезапущен. Текущий конфиг сохранится в .zm2k.bak.' +
+    (testAfter ? '\n\nПосле применения будут проверены сайты.' : '');
+  if (!confirm(msg)) return;
+  state.busy = true;
+  refreshButtons();
+  toast('Применяю связку стратегий…', 'info');
+  try {
+    const rows = parse(await api('apply_combo', { yt, gen, mode }));
+    const r = rows[0] || ['ERROR'];
+    if (r[0] === 'OK') {
+      toast(`Связка применена (${modeLabel(mode)})`, 'ok');
+      await Promise.all([loadStatus(), loadConfigs()]);
+      if (testAfter) await runSiteTests();
+    } else if (r[0] === 'BUSY') {
+      toast(r[1] || 'Сейчас выполняется другая операция', 'err');
+    } else {
+      toast(r.slice(1).join('|') || 'Не удалось применить связку', 'err');
+    }
+  } catch (e) {
+    toast(`Ошибка: ${e.message}`, 'err');
+  } finally {
+    state.busy = false;
+    refreshButtons();
   }
 }
 
@@ -621,6 +718,7 @@ const LIST_FILES = [
   ['ipset.list', 'ipset.list — IP'],
   ['ipset_exclude.list', 'ipset_exclude.list — IP-исключения'],
   ['strategies.list', 'strategies.list — стратегии YouTube'],
+  ['youtube.list', 'youtube.list — домены YouTube'],
   ['sites.list', 'sites.list — проверяемые сайты'],
   ['nfqws.conf', 'nfqws.conf — конфиг'],
 ];
@@ -833,6 +931,16 @@ function bind() {
   };
 
   $('btnTestSites').onclick = runSiteTests;
+  $('btnApplyCombo').onclick = () => applyCombo(false);
+  $('btnApplyComboTest').onclick = () => applyCombo(true);
+  $('comboYt').addEventListener('change', (e) => {
+    state.comboYtChoice = e.target.value;
+    refreshButtons();
+  });
+  $('comboGen').addEventListener('change', (e) => {
+    state.comboGenChoice = e.target.value;
+    refreshButtons();
+  });
   $('btnAuto').onclick = startAuto;
   $('btnCancelAuto').onclick = async () => {
     try { await api('autotest_cancel'); toast('Отмена запрошена', 'info'); } catch (e) { toast(e.message, 'err'); }

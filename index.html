@@ -163,6 +163,13 @@ select:focus,input[type=text]:focus,textarea:focus{border-color:rgba(245,158,11,
 .check input{accent-color:var(--accent);width:14px;height:14px;cursor:pointer}
 .auto-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-bottom:12px}
 .auto-controls .btn{margin-left:auto}
+.combo-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.combo-field{flex:1 1 240px;min-width:190px}
+.combo-field select{width:100%}
+.combo-actions{display:flex;flex-wrap:wrap;gap:7px;margin-left:auto}
+.combo-note{color:var(--muted);font-size:11px;line-height:1.55;margin-top:10px}
+.combo-note b{color:var(--text);font-weight:650}
+.combo-note code{font-family:var(--mono);font-size:10px;color:#fcd34d;background:var(--panel-2);border:1px solid var(--border-soft);border-radius:2px;padding:1px 4px}
 .badge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:2px;font-size:10px;font-weight:700;letter-spacing:.03em;border:1px solid transparent;white-space:nowrap}
 .badge-soft{background:var(--panel-3);border-color:var(--border);color:var(--muted)}
 .badge-flowseal{background:rgba(244,114,182,.12);border-color:rgba(244,114,182,.3);color:#ffd8a8}
@@ -327,6 +334,9 @@ pre.log{margin:0;max-height:280px;overflow:auto;background:#0d0a07;border:1px so
   .status-hero{padding:11px}
   .btn-row .btn{flex:1 1 auto}
   .auto-controls{flex-direction:column;align-items:stretch}
+  .combo-controls{flex-direction:column;align-items:stretch}
+  .combo-field{min-width:0}
+  .combo-actions{margin-left:0}
   .field{min-width:0}
   .site-grid{grid-template-columns:repeat(auto-fill,minmax(125px,1fr))}
   table.results{min-width:520px}
@@ -474,6 +484,35 @@ body.modal-open{overflow:hidden}
           <tbody id="resultsBody"><tr><td colspan="7" class="empty">Результатов пока нет. Запустите подбор.</td></tr></tbody>
         </table>
       </div>
+    </section>
+
+    <section class="card span-12">
+      <div class="card-head">
+        <div><h2>YouTube + остальные</h2><p class="muted">Отдельная стратегия для YouTube и другая — для всего остального трафика</p></div>
+        <span class="badge badge-soft" id="comboBadge">одна стратегия</span>
+      </div>
+      <div class="combo-controls">
+        <div class="field combo-field">
+          <label for="comboYt">Стратегия для YouTube</label>
+          <select id="comboYt"></select>
+        </div>
+        <div class="field combo-field">
+          <label for="comboGen">Стратегия для остальных</label>
+          <select id="comboGen"></select>
+        </div>
+        <div class="field">
+          <label for="comboMode">Режим для остальных</label>
+          <select id="comboMode">
+            <option value="all">Весь трафик (кроме exclude.list)</option>
+            <option value="list">Только домены из user.list</option>
+          </select>
+        </div>
+        <div class="combo-actions">
+          <button class="btn btn-primary" id="btnApplyCombo"><svg class="icon"><use href="#i-play"/></svg>Применить связку</button>
+          <button class="btn btn-ghost" id="btnApplyComboTest">Применить и проверить</button>
+        </div>
+      </div>
+      <div class="combo-note" id="comboNote">Загрузка…</div>
     </section>
 
     <section class="card span-5">

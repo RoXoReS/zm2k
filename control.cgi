@@ -47,6 +47,7 @@ list_path() {
 	case "$1" in
 		sites.list) printf '%s\n' "$ZM2K_SITES" ;;
 		strategies.list) printf '%s\n' "$ZM2K_DIR/strategies.list" ;;
+		youtube.list) printf '%s\n' "$ZM2K_YT_LIST" ;;
 		*) printf '%s\n' "$ZM2K_ETC/$1" ;;
 	esac
 }
@@ -76,6 +77,7 @@ case "$ACTION" in
 		fsdir=$(zm2k_flowseal_dir 2>/dev/null)
 		[ -z "$fsdir" ] && fsdir="-"
 		printf 'INFO|%s|%s|%s|%s\n' "$(zm2k_conf_mode)" "$(zm2k_status)" "$fsdir" "$name"
+		zm2k_combo_info
 		zm2k_candidates_cached | sed 's/^/CFG|/'
 		;;
 
@@ -149,6 +151,37 @@ case "$ACTION" in
 			echo "FAIL|nfqws не запустился, конфиг возвращён"
 		else
 			echo "FAIL|Конфигурация не найдена или ошибка записи"
+		fi
+		;;
+
+	apply_combo)
+		require_write
+		yt_id=$(qs_get yt)
+		gen_id=$(qs_get gen)
+		mode=$(qs_get mode)
+		valid_name "$yt_id" || { echo "ERROR|Недопустимый id YouTube-стратегии"; exit 0; }
+		valid_name "$gen_id" || { echo "ERROR|Недопустимый id стратегии для остальных"; exit 0; }
+		case "$mode" in list|all) ;; *) mode=all ;; esac
+		req_yt=$yt_id
+		req_gen=$gen_id
+		req_mode=$mode
+		if ! zm2k_lock_acquire; then
+			echo "BUSY|Уже выполняется другая операция"
+			exit 0
+		fi
+		trap 'zm2k_lock_release' EXIT INT TERM
+		zm2k_apply_combo "$req_yt" "$req_gen" "$req_mode"
+		rc=$?
+		if [ "$rc" = 0 ]; then
+			echo "OK|$req_yt|$req_gen|$(zm2k_status)|$req_mode"
+		elif [ "$rc" = 2 ]; then
+			echo "FAIL|nfqws не запустился, конфиг возвращён"
+		elif [ "$rc" = 3 ]; then
+			echo "FAIL|NFQWS_ARGS_CUSTOM уже содержит ваши профили — очистите его в nfqws.conf"
+		elif [ "$rc" = 4 ]; then
+			echo "ERROR|Не найден список YouTube: $ZM2K_YT_LIST"
+		else
+			echo "FAIL|Не найдена стратегия YouTube или стратегия для остальных"
 		fi
 		;;
 

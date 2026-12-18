@@ -8,6 +8,7 @@ ZM2K_CONF=${ZM2K_CONF:-$ZM2K_ETC/nfqws.conf}
 ZM2K_JOB=${ZM2K_JOB:-/tmp/zm2k_job}
 ZM2K_LOCK=${ZM2K_LOCK:-/tmp/zm2k.lock}
 ZM2K_SITES=${ZM2K_SITES:-$ZM2K_DIR/sites.list}
+ZM2K_YT_LIST=${ZM2K_YT_LIST:-$ZM2K_DIR/youtube.list}
 ZM2K_FLOWSEAL=${ZM2K_FLOWSEAL:-$ZM2K_DIR/flowseal}
 ZM2K_INIT=${ZM2K_INIT:-}
 # Safety: 1 = panel only reads, every mutating action is blocked.
@@ -148,10 +149,13 @@ zm2k_conf_set_strategy() {
 	tcp=$1
 	quic=$2
 	mode=$3
+	custom_action=${4:-keep}
+	custom_val=${5:-}
 	[ -f "$ZM2K_CONF" ] || return 1
 	tmp="${ZM2K_CONF}.tmp.$$"
-	awk -v tcp="$tcp" -v quic="$quic" -v mode="$mode" '
-		BEGIN { dt = 0; dq = 0; dm = 0 }
+	awk -v tcp="$tcp" -v quic="$quic" -v mode="$mode" \
+		-v custom_action="$custom_action" -v custom_val="$custom_val" '
+		BEGIN { dt = 0; dq = 0; dm = 0; dc = 0 }
 		/^NFQWS_ARGS=/ {
 			if (dt == 0) { print "NFQWS_ARGS=\"" tcp "\""; dt = 1 }
 			next
@@ -172,16 +176,70 @@ zm2k_conf_set_strategy() {
 			}
 			next
 		}
+		/^NFQWS_ARGS_CUSTOM=/ {
+			if (dc == 0) {
+				if (custom_action == "clear") print "NFQWS_ARGS_CUSTOM=\"\""
+				else if (custom_action == "set") print "NFQWS_ARGS_CUSTOM=\"" custom_val "\""
+				else print
+				dc = 1
+			}
+			next
+		}
 		{ print }
 		END {
 			if (dt == 0) print "NFQWS_ARGS=\"" tcp "\""
 			if (dq == 0 && quic != "") print "NFQWS_ARGS_QUIC=\"" quic "\""
 			if (dm == 0 && mode != "") print "NFQWS_EXTRA_ARGS=\"" mode "\""
+			if (dc == 0) {
+				if (custom_action == "clear") print "NFQWS_ARGS_CUSTOM=\"\""
+				else if (custom_action == "set") print "NFQWS_ARGS_CUSTOM=\"" custom_val "\""
+			}
 		}
 	' "$ZM2K_CONF" > "$tmp" || { rm -f "$tmp"; return 1; }
 	mv -f "$tmp" "$ZM2K_CONF" || { rm -f "$tmp"; return 1; }
 	chmod 644 "$ZM2K_CONF" 2>/dev/null
 	return 0
+}
+
+# Extract the YouTube strategy args from the panel-managed NFQWS_ARGS_CUSTOM.
+# Returns 1 when NFQWS_ARGS_CUSTOM is empty, foreign or has multiple profiles.
+zm2k_custom_yt_args() {
+	val=$(zm2k_conf_get NFQWS_ARGS_CUSTOM 2>/dev/null) || return 1
+	[ -n "$val" ] || return 1
+	our="--hostlist=$ZM2K_YT_LIST"
+	found=0
+	out=""
+	oldifs=$IFS
+	IFS=' '
+	set -f
+	for tok in $val; do
+		case "$tok" in
+			"$our") found=1 ;;
+			--new) set +f; IFS=$oldifs; return 1 ;;
+			--filter-tcp=443) ;;
+			--hostlist=*) set +f; IFS=$oldifs; return 1 ;;
+			*) out="${out:+$out }$tok" ;;
+		esac
+	done
+	set +f
+	IFS=$oldifs
+	[ "$found" = 1 ] && [ -n "$out" ] || return 1
+	printf '%s\n' "$out"
+}
+
+zm2k_custom_is_ours() {
+	zm2k_custom_yt_args >/dev/null 2>&1
+}
+
+zm2k_combo_state() {
+	val=$(zm2k_conf_get NFQWS_ARGS_CUSTOM 2>/dev/null || true)
+	if [ -z "$val" ]; then
+		echo empty
+	elif zm2k_custom_is_ours; then
+		echo ours
+	else
+		echo foreign
+	fi
 }
 
 # -------------------------------------------------------------- fake *.bin
@@ -337,6 +395,7 @@ zm2k_flowseal_dir() {
 zm2k_list_candidates() {
 	cur_tcp=$(zm2k_conf_get NFQWS_ARGS)
 	cur_quic=$(zm2k_conf_get NFQWS_ARGS_QUIC)
+	cur_yt=$(zm2k_custom_yt_args 2>/dev/null) || cur_yt=""
 	seen_tcp="/tmp/zm2k_seen_tcp.$$"
 	seen_ids="/tmp/zm2k_seen_ids.$$"
 	tmp_bv="/tmp/zm2k_bv.$$"
@@ -384,7 +443,9 @@ zm2k_list_candidates() {
 			printf '%s\n' "$tcp" >> "$seen_tcp"
 			[ -z "$s_name" ] && s_name=$s_id
 			cur=0
-			if [ "$tcp" = "$cur_tcp" ]; then
+			if [ -n "$cur_yt" ]; then
+				[ "$tcp" = "$cur_yt" ] && cur=1
+			elif [ "$tcp" = "$cur_tcp" ]; then
 				cur=1
 				matched=1
 			fi
@@ -489,6 +550,18 @@ zm2k_candidates_mark_current() {
 zm2k_current_info() {
 	cur_tcp=$(zm2k_conf_get NFQWS_ARGS)
 	cur_quic=$(zm2k_conf_get NFQWS_ARGS_QUIC)
+	cur_yt=$(zm2k_custom_yt_args 2>/dev/null) || cur_yt=""
+	if [ -n "$cur_yt" ]; then
+		yt_name=$(zm2k_candidates_cached | awk -F'|' -v a="$cur_yt" \
+			'$2 == "YouTube" && $4 == a { print $3; exit }')
+		[ -z "$yt_name" ] && yt_name="своя YouTube-стратегия"
+		gen_name=$(zm2k_candidates_cached | awk -F'|' -v t="$cur_tcp" -v q="$cur_quic" \
+			'$2 != "YouTube" && $4 == t && ($5 == "" || $5 == q) { print $3; exit }')
+		[ -z "$gen_name" ] && gen_name="Пользовательский (текущий)"
+		printf 'combo|YouTube|YouTube: %s · Остальные: %s|%s|%s|1\n' \
+			"$yt_name" "$gen_name" "$cur_tcp" "$cur_quic"
+		return 0
+	fi
 	line=$(zm2k_candidates_cached | awk -F'|' -v t="$cur_tcp" -v q="$cur_quic" \
 		'$4 == t && ($5 == "" || $5 == q) { print; exit }')
 	if [ -n "$line" ]; then
@@ -496,6 +569,42 @@ zm2k_current_info() {
 		return 0
 	fi
 	printf 'current|Пользователь|Пользовательский (текущий)|%s||1\n' "$cur_tcp"
+}
+
+zm2k_combo_info() {
+	custom=$(zm2k_conf_get NFQWS_ARGS_CUSTOM 2>/dev/null || true)
+	state=empty
+	yt_id="-"
+	yt_name="-"
+	gen_id="-"
+	gen_name="-"
+	if [ -n "$custom" ]; then
+		cur_yt=$(zm2k_custom_yt_args 2>/dev/null || true)
+		if [ -z "$cur_yt" ]; then
+			state=foreign
+		else
+			state=ours
+			line=$(zm2k_candidates_cached | awk -F'|' -v a="$cur_yt" \
+				'$2 == "YouTube" && $4 == a { print; exit }')
+			if [ -n "$line" ]; then
+				yt_id=$(printf '%s' "$line" | cut -d'|' -f1)
+				yt_name=$(printf '%s' "$line" | cut -d'|' -f3)
+			else
+				yt_name="своя YouTube-стратегия"
+			fi
+			cur_tcp=$(zm2k_conf_get NFQWS_ARGS 2>/dev/null || true)
+			cur_quic=$(zm2k_conf_get NFQWS_ARGS_QUIC 2>/dev/null || true)
+			line=$(zm2k_candidates_cached | awk -F'|' -v t="$cur_tcp" -v q="$cur_quic" \
+				'$2 != "YouTube" && $4 == t && ($5 == "" || $5 == q) { print; exit }')
+			if [ -n "$line" ]; then
+				gen_id=$(printf '%s' "$line" | cut -d'|' -f1)
+				gen_name=$(printf '%s' "$line" | cut -d'|' -f3)
+			else
+				gen_name="Пользовательский (текущий)"
+			fi
+		fi
+	fi
+	printf 'COMBO|%s|%s|%s|%s|%s\n' "$state" "$yt_id" "$yt_name" "$gen_id" "$gen_name"
 }
 
 # --------------------------------------------------------------- apply config
@@ -517,7 +626,9 @@ zm2k_apply_values() {
 	zm2k_conf_backup_once
 	cp -f "$ZM2K_CONF" "${ZM2K_CONF}.zm2k.bak" 2>/dev/null
 
-	zm2k_conf_set_strategy "$tcp" "$quic" "$modeval" || return 1
+	custom_action=keep
+	zm2k_custom_is_ours && custom_action=clear
+	zm2k_conf_set_strategy "$tcp" "$quic" "$modeval" "$custom_action" || return 1
 
 	tmp="${ZM2K_CONF}.tmp.$$"
 	{
@@ -546,6 +657,69 @@ zm2k_apply_candidate() {
 	set -- $line
 	IFS=$oldifs
 	zm2k_apply_values "$1" "$2" "$3" "$4" "$5" "$mode"
+}
+
+# Apply two strategies at once:
+#   YouTube domains -> NFQWS_ARGS_CUSTOM profile (hostlist youtube.list)
+#   everything else -> NFQWS_ARGS / NFQWS_ARGS_QUIC with the selected mode
+zm2k_apply_combo() {
+	yt_id=$1
+	gen_id=$2
+	mode=$3
+	[ -f "$ZM2K_CONF" ] || return 1
+	cache_out=$(zm2k_candidates_cached)
+	yt_line=$(printf '%s\n' "$cache_out" | awk -F'|' -v id="$yt_id" \
+		'$1 == id && $2 == "YouTube" { print; exit }')
+	[ -z "$yt_line" ] && return 1
+	gen_line=$(printf '%s\n' "$cache_out" | awk -F'|' -v id="$gen_id" \
+		'$1 == id && $2 != "YouTube" { print; exit }')
+	[ -z "$gen_line" ] && return 1
+
+	yt_name=$(printf '%s' "$yt_line" | cut -d'|' -f3)
+	yt_tcp=$(printf '%s' "$yt_line" | cut -d'|' -f4)
+	gen_name=$(printf '%s' "$gen_line" | cut -d'|' -f3)
+	gen_tcp=$(printf '%s' "$gen_line" | cut -d'|' -f4)
+	gen_quic=$(printf '%s' "$gen_line" | cut -d'|' -f5)
+	[ -z "$yt_tcp" ] && return 1
+	[ -z "$gen_tcp" ] && return 1
+	case "$yt_tcp$gen_tcp$gen_quic" in
+		*--new*) return 1 ;;
+	esac
+	[ -s "$ZM2K_YT_LIST" ] || return 4
+
+	custom_val="--filter-tcp=443 --hostlist=$ZM2K_YT_LIST $yt_tcp"
+	if [ -n "$(zm2k_conf_get NFQWS_ARGS_CUSTOM 2>/dev/null)" ] && ! zm2k_custom_is_ours; then
+		return 3
+	fi
+	case "$mode" in
+		all) modeval='$MODE_ALL' ;;
+		list) modeval='$MODE_LIST' ;;
+		*) modeval='' ;;
+	esac
+
+	zm2k_conf_backup_once
+	cp -f "$ZM2K_CONF" "${ZM2K_CONF}.zm2k.bak" 2>/dev/null
+	if ! zm2k_conf_set_strategy "$gen_tcp" "$gen_quic" "$modeval" set "$custom_val"; then
+		return 1
+	fi
+
+	tmp="${ZM2K_CONF}.tmp.$$"
+	{
+		grep -v '^# ZM2K_APPLIED=' "$ZM2K_CONF"
+		printf '# ZM2K_APPLIED=combo|YouTube|YouTube: %s + %s|%s\n' \
+			"$yt_name" "$gen_name" "$(date '+%Y-%m-%d %H:%M:%S')"
+	} > "$tmp" && mv -f "$tmp" "$ZM2K_CONF"
+	chmod 644 "$ZM2K_CONF" 2>/dev/null
+	zm2k_candidates_invalidate
+
+	if zm2k_restart; then
+		return 0
+	fi
+
+	[ -f "${ZM2K_CONF}.zm2k.bak" ] && cp -f "${ZM2K_CONF}.zm2k.bak" "$ZM2K_CONF"
+	zm2k_candidates_invalidate
+	zm2k_restart >/dev/null 2>&1
+	return 2
 }
 
 zm2k_restore_original() {
