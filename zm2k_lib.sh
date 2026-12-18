@@ -235,9 +235,20 @@ zm2k_resolve_bin() {
 zm2k_build_binmap() {
 	mapfile=$1
 	: > "$mapfile"
-	fs_dir=$(zm2k_flowseal_dir) || return 0
-	names=$(grep -ho '%BIN%[^" ]*' "$fs_dir"/*.bat 2>/dev/null |
-		sed 's/^%BIN%//' | sort -u)
+	fs_dir=$(zm2k_flowseal_dir) || fs_dir=""
+	names=$(
+		{
+			if [ -n "$fs_dir" ]; then
+				grep -ho '%BIN%[^" ]*' "$fs_dir"/*.bat 2>/dev/null |
+					sed 's/^%BIN%//'
+			fi
+			if [ -f "$ZM2K_DIR/strategies.list" ]; then
+				grep -v '^#' "$ZM2K_DIR/strategies.list" 2>/dev/null |
+					tr ' ' '\n' |
+					sed -n 's|.*/fake/\([A-Za-z0-9._-]*\).*|\1|p'
+			fi
+		} | sort -u
+	)
 	for n in $names; do
 		p=$(zm2k_resolve_bin "$n") || continue
 		printf '%s|%s\n' "$n" "$p" >> "$mapfile"
@@ -284,6 +295,13 @@ zm2k_clean_rule() {
 					sub(/[^A-Za-z0-9._-].*/, "", name)
 					if (!(name in binmap)) continue
 					sub(/%BIN%[^ ]*/, binmap[name], tok)
+				}
+				# zapret-style fake paths: /opt/zapret/files/fake/NAME.bin
+				if (tok ~ /\/fake\//) {
+					name = tok
+					sub(/.*\//, "", name)
+					if (!(name in binmap)) continue
+					sub(/\/[^= ]*\/fake\/[^ ]*/, binmap[name], tok)
 				}
 				if (tok ~ /%LISTS%/ || tok ~ /%GameFilter/) continue
 				gsub(/\^/, "", tok)
@@ -354,6 +372,25 @@ zm2k_list_candidates() {
 		fi
 		printf 'bv%d|Bol-van|%s|%s||%s\n' "$bv_idx" "$name" "$tcp" "$cur"
 	done < "$tmp_bv"
+
+	# Built-in YouTube strategy pack (strategies.list next to the panel).
+	if [ -f "$ZM2K_DIR/strategies.list" ]; then
+		while IFS='|' read -r s_id s_name s_raw; do
+			case "$s_id" in ''|'#'*) continue ;; esac
+			[ -z "$s_raw" ] && continue
+			tcp=$(zm2k_clean_rule "$s_raw" tcp "$binmap")
+			[ -z "$tcp" ] && continue
+			grep -Fxq "$tcp" "$seen_tcp" 2>/dev/null && continue
+			printf '%s\n' "$tcp" >> "$seen_tcp"
+			[ -z "$s_name" ] && s_name=$s_id
+			cur=0
+			if [ "$tcp" = "$cur_tcp" ]; then
+				cur=1
+				matched=1
+			fi
+			printf '%s|YouTube|%s|%s||%s\n' "$s_id" "$s_name" "$tcp" "$cur"
+		done < "$ZM2K_DIR/strategies.list"
+	fi
 
 	fs_dir=$(zm2k_flowseal_dir) || fs_dir=""
 	if [ -n "$fs_dir" ]; then

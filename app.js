@@ -45,7 +45,8 @@ function toast(message, type = 'info') {
 }
 
 const sourceClass = (s) => s === 'Flowseal' ? 'badge-flowseal'
-  : s === 'Bol-van' ? 'badge-bolvan' : 'badge-user';
+  : s === 'Bol-van' ? 'badge-bolvan'
+  : s === 'YouTube' ? 'badge-youtube' : 'badge-user';
 
 const modeLabel = (m) => m === 'all' ? 'весь трафик'
   : m === 'list' ? 'user.list' : 'свой режим';
@@ -420,6 +421,7 @@ function renderDone() {
   const best = results[0];
   const bestFs = results.filter((r) => r.src === 'Flowseal')[0];
   const bestBv = results.filter((r) => r.src === 'Bol-van')[0];
+  const bestYt = results.filter((r) => r.src === 'YouTube')[0];
   const total = best.total || '?';
   const cancelled = d && d.cancelled;
 
@@ -436,6 +438,7 @@ function renderDone() {
     <div class="best-sources">
       ${bestFs ? `<div class="src-best">Лучший Flowseal: <b>${esc(bestFs.name)}</b> · ${esc(bestFs.passed)}/${esc(bestFs.total)}</div>` : ''}
       ${bestBv ? `<div class="src-best">Лучший Bol-van: <b>${esc(bestBv.name)}</b> · ${esc(bestBv.passed)}/${esc(bestBv.total)}</div>` : ''}
+      ${bestYt ? `<div class="src-best">Лучший YouTube: <b>${esc(bestYt.name)}</b> · ${esc(bestYt.passed)}/${esc(bestYt.total)}</div>` : ''}
     </div>`;
 }
 
@@ -617,6 +620,7 @@ const LIST_FILES = [
   ['exclude.list', 'exclude.list — исключения'],
   ['ipset.list', 'ipset.list — IP'],
   ['ipset_exclude.list', 'ipset_exclude.list — IP-исключения'],
+  ['strategies.list', 'strategies.list — стратегии YouTube'],
   ['sites.list', 'sites.list — проверяемые сайты'],
   ['nfqws.conf', 'nfqws.conf — конфиг'],
 ];

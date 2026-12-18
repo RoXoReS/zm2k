@@ -129,7 +129,7 @@ remove_panel() {
 			esac
 		done < "$STATE_DIR/manifest"
 	else
-		for f in index.html app.js control.cgi zm2k_lib.sh zm2k_autotest.sh zm2k_rescue.sh flowseal.awk sites.list bins.map README.md; do
+		for f in index.html app.js control.cgi zm2k_lib.sh zm2k_autotest.sh zm2k_rescue.sh flowseal.awk sites.list strategies.list bins.map README.md; do
 			rm -f "$WEB_DIR/$f"
 		done
 		rm -rf "$WEB_DIR/flowseal"

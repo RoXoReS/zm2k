@@ -39,7 +39,7 @@ NFQWS_CONF=${ZM2K_CONF:-$NFQWS_ETC/nfqws.conf}
 STATE_DIR=${ZM2K_STATE_DIR:-/opt/etc/zm2k-install}
 BACKUP_DIR=$STATE_DIR/backups
 
-FILES="index.html app.js control.cgi zm2k_lib.sh zm2k_autotest.sh zm2k_rescue.sh flowseal.awk sites.list bins.map README.md"
+FILES="index.html app.js control.cgi zm2k_lib.sh zm2k_autotest.sh zm2k_rescue.sh flowseal.awk sites.list strategies.list bins.map README.md"
 DIRS="flowseal"
 
 OPKG_REPO_CONF=${ZM2K_OPKG_REPO_CONF:-/opt/etc/opkg/nfqws-keenetic.conf}

@@ -46,6 +46,7 @@ valid_ids() {
 list_path() {
 	case "$1" in
 		sites.list) printf '%s\n' "$ZM2K_SITES" ;;
+		strategies.list) printf '%s\n' "$ZM2K_DIR/strategies.list" ;;
 		*) printf '%s\n' "$ZM2K_ETC/$1" ;;
 	esac
 }
@@ -117,6 +118,9 @@ case "$ACTION" in
 		cp -f "$path" "${path}.bak" 2>/dev/null
 		if mv -f "$tmp" "$path"; then
 			chmod 644 "$path" 2>/dev/null
+			case "$file" in
+				nfqws.conf|strategies.list) zm2k_candidates_invalidate ;;
+			esac
 			echo "OK|$file|$bytes"
 		else
 			rm -f "$tmp"

@@ -22,7 +22,8 @@
 | `flowseal.awk` | разбор Flowseal `.bat` |
 | `flowseal/` | пресеты Flowseal |
 | `sites.list` | список проверяемых сайтов и веса |
-| `bins.map` | сопоставление fake-файлов Flowseal с файлами роутера |
+| `strategies.list` | готовые стратегии YouTube (`Yv01`–`Yv27`) в формате `id|название|аргументы` |
+| `bins.map` | сопоставление fake-файлов с файлами роутера |
 | `92-zm2k.conf` | пример конфига lighttpd на порт 9092 |
 
 ## Требования
@@ -177,7 +178,7 @@ sh uninstall.sh --purge-state   # удалить и служебный ката�
 ```sh
 mkdir -p /opt/share/www/zm2k
 cp index.html app.js control.cgi zm2k_lib.sh zm2k_autotest.sh zm2k_rescue.sh \
-   flowseal.awk sites.list bins.map /opt/share/www/zm2k/
+   flowseal.awk sites.list strategies.list bins.map /opt/share/www/zm2k/
 cp -r flowseal /opt/share/www/zm2k/
 chmod +x /opt/share/www/zm2k/control.cgi /opt/share/www/zm2k/*.sh
 ```
@@ -223,7 +224,8 @@ cgi.assign = ( ".cgi" => "/bin/sh" )
    `MODE_LIST`).
 2. **Конфигурации** — список кандидатов:
    - `Flowseal` — лучшие TCP/QUIC-правила из `.bat`;
-   - `Bol-van` — закомментированные `#NFQWS_ARGS=`;
+   - `Bol-van` — закомментированные `#NFQWS_ARGS=` в `nfqws.conf`;
+   - `YouTube` — стратегии `Yv01`–`Yv27` из `strategies.list`;
    - `Свои` — текущий конфиг.
    Кнопки: «Применить», «Применить и проверить», «Проверить сайты».
 3. **Проверка сайтов** — параллельный `curl` по `sites.list`, результат по
@@ -334,12 +336,40 @@ Discord|https://discord.com/|3
 Вес влияет на выбор лучшего конфига. Проверка считается успешной при HTTP-коде
 `200–499`; используется `curl` с таймаутами 4 с на соединение и 8 с на запрос.
 
-### Fake-файлы Flowseal
+### Список стратегий YouTube
 
-Flowseal использует `%BIN%имя.bin`. Панель сначала ищет точный файл в
+`strategies.list` лежит рядом с панелью и редактируется прямо в интерфейсе:
+раздел **«Списки и файлы» → `strategies.list`**. Формат строк:
+
+```
+# id|название|аргументы nfqws
+yv01|Yv01 · multisplit|--filter-tcp=443 --hostlist=... --dpi-desync=multisplit ...
+```
+
+Что панель делает с аргументами при сборке списка:
+
+- убирает `--hostlist=`, `--ipset=`, `--filter-tcp=...` — режим применения
+  задаётся в `nfqws.conf` (`MODE_LIST` / `MODE_ALL`), как и у остальных
+  кандидатов;
+- пути вида `/opt/zapret/files/fake/NAME.bin` заменяет на реальные файлы из
+  `/opt/etc/nfqws` (через `bins.map` и поиск `tls_clienthello*.bin`,
+  `quic_initial*.bin`, `stun*.bin`); если файла нет — аргумент отбрасывается;
+- дубликаты по итоговым аргументам не показываются.
+
+Чтобы добавить свою стратегию, допиши строку `id|название|аргументы` и нажми
+«Обновить» в блоке конфигураций (кэш списка сбрасывается и после сохранения).
+Стратегия сразу появится на вкладке **YouTube** и станет доступна автоподбору.
+Если используешь режим «Только домены из `user.list`», добавь туда нужные
+домены (в исходнике Yv-стратегии ограничены списком Google).
+
+### Fake-файлы Flowseal и стратегий YouTube
+
+Flowseal использует `%BIN%имя.bin`, стратегии YouTube — пути вида
+`/opt/zapret/files/fake/имя.bin`. Панель сначала ищет точный файл в
 `/opt/etc/nfqws`, `/opt/etc/nfqws/bin`, `/opt/etc/nfqws/fake`,
-`/opt/share/zapret/...`, затем — в `bins.map`. Если файла нет, правило с ним
-отбрасывается.
+`/opt/share/zapret/...` (и `/opt/zapret/...`), затем — в `bins.map` и по
+шаблонам `tls_clienthello*.bin`, `quic_initial*.bin`, `stun*.bin`.
+Если файла нет, аргумент с ним отбрасывается.
 
 `bins.map`:
 
